@@ -49,6 +49,14 @@ local GetNumGroupMembers, IsInRaid = GetNumGroupMembers, IsInRaid
 local GetTime, WorldFrame = GetTime, WorldFrame
 local UnitExists, UnitIsUnit, UnitPosition, UnitIsConnected, GetPlayerFacing = UnitExists, UnitIsUnit, UnitPosition, UnitIsConnected, GetPlayerFacing
 
+local updateContext
+
+local function getWorldFrameHeight()
+	if not updateContext then return WorldFrame:GetHeight() end
+	if not updateContext.frameHeight then updateContext.frameHeight = WorldFrame:GetHeight() end
+	return updateContext.frameHeight
+end
+
 local RAID_CLASS_COLORS = _G["CUSTOM_CLASS_COLORS"] or RAID_CLASS_COLORS
 
 -- TAXIROUTE_LINEFACTOR_2 global is removed in legion, but TAXIROUTE_LINEFACTOR still exists, so we create our own
@@ -538,8 +546,13 @@ local Object = {
 		if noAnimate then
 			self.frame:Hide()
 			self.frame:StopAnimating()
-		else
-			self.fadeOutGroup:Play()
+		elseif self.frame:IsShown() then
+			if not self.frame:IsVisible() then
+				self.frame:Hide()
+				self.frame:StopAnimating()
+			elseif not self.fadeOutGroup:IsPlaying() then
+				self.fadeOutGroup:Play()
+			end
 		end
 	end
 }
@@ -807,7 +820,7 @@ do
 			if not x or not y or (x == 0 and y == 0) then
 				self:Free()
 				return
-			elseif not self.frame:IsVisible() then
+			elseif not self.frame:IsShown() or self.fadeOutGroup:IsPlaying() then
 				self.frame:Show()
 				self.fadeIn:Play()
 			end
@@ -883,12 +896,14 @@ do
 			return self
 		end,
 		Alert = function(self, bool)
-			self.texture:SetVertexColor(
-				bool and self.alert.r or self.normal.r or 1,
-				bool and self.alert.g or self.normal.g or 1,
-				bool and self.alert.b or self.normal.b or 1,
-				bool and self.alert.a or self.normal.a or 1
-			)
+			local r = bool and self.alert.r or self.normal.r or 1
+			local g = bool and self.alert.g or self.normal.g or 1
+			local b = bool and self.alert.b or self.normal.b or 1
+			local a = bool and self.alert.a or self.normal.a or 1
+			local oldR, oldG, oldB, oldA = self.texture:GetVertexColor()
+			if r ~= oldR or g ~= oldG or b ~= oldB or a ~= oldA then
+				self.texture:SetVertexColor(r, g, b, a)
+			end
 			if bool then
 				self:SetLabel(self.alertLabel, nil, nil, nil, nil, nil, 0.8)
 			end
@@ -1401,6 +1416,14 @@ end
 
 function mod:GetUnitPosition(unit)
 	if unit then
+		if updateContext then
+			local position = updateContext.positions[unit]
+			if not position then
+				position = {UnitPosition(unit)}
+				updateContext.positions[unit] = position
+			end
+			return position[1], position[2], position[3], position[4]
+		end
 		return UnitPosition(unit)
 	end
 end
@@ -1436,9 +1459,18 @@ function mod:SetFixedUpdateRate(updateRate)
 	end
 end
 
-function mod:Update()
+local function updateMarkers()
 	Point:UpdateAll()
 	Edge:UpdateAll()
+end
+
+function mod:Update()
+	-- Sample each unit once per tick, including projection and alert checks. Restore on errors or nested updates.
+	local previousContext = updateContext
+	updateContext = {positions = {}}
+	local success, err = pcall(updateMarkers)
+	updateContext = previousContext
+	if not success then error(err, 0) end
 end
 
 function mod:GetMinimapSize()
@@ -1452,8 +1484,9 @@ do
 		local distance = sqrt((e * e) + (f * f)) + offset
 		local scaleFactor
 		if distance ~= 0 then
-			scaleFactor = 1 - ((WorldFrame:GetHeight() * 0.48) / distance)
-			if distance > (WorldFrame:GetHeight() * 0.48) then
+			local radius = getWorldFrameHeight() * 0.48
+			scaleFactor = 1 - (radius / distance)
+			if distance > radius then
 				dx = dx + (scaleFactor * e)
 				dy = dy + (scaleFactor * f)
 			end
@@ -1473,11 +1506,15 @@ do
 	--]]
 
 	function mod:GetFacing()
+		if updateContext then
+			if not updateContext.facing then updateContext.facing = GetPlayerFacing() or 0 end
+			return updateContext.facing
+		end
 		return GetPlayerFacing() or 0
 	end
 
 	function mod:LocationToMinimapOffset(x, y, alwaysShow, radiusOffset, pixelOffset)
-		mod.pixelsPerYard = (WorldFrame:GetHeight() * 0.48) / zoomScale
+		mod.pixelsPerYard = (getWorldFrameHeight() * 0.48) / zoomScale
 		local px, py = self:GetUnitPosition("player")
 		local dx, dy
 		local nx, ny
@@ -1502,7 +1539,7 @@ do
 	end
 
 	function mod:RangeToPixels(range)
-		mod.pixelsPerYard = (WorldFrame:GetHeight() * 0.48) / zoomScale
+		mod.pixelsPerYard = (getWorldFrameHeight() * 0.48) / zoomScale
 		return mod.pixelsPerYard * range
 	end
 end
