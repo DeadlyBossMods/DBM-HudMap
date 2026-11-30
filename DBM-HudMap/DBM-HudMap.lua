@@ -904,8 +904,10 @@ do
 			if r ~= oldR or g ~= oldG or b ~= oldB or a ~= oldA then
 				self.texture:SetVertexColor(r, g, b, a)
 			end
-			if bool then
+			-- Empty alert labels stay hidden; nonempty labels retain their dynamic class/color updates.
+			if bool and (self.alertLabel or not self.emptyAlertLabelApplied or self.text:IsShown()) then
 				self:SetLabel(self.alertLabel, nil, nil, nil, nil, nil, 0.8)
+				self.emptyAlertLabelApplied = not self.alertLabel
 			end
 			return self
 		end,
@@ -996,6 +998,7 @@ do
 			return self
 		end,
 		SetLabel = function(self, text, anchorFrom, anchorTo, r, g, b, a, xOff, yOff, fontSize, outline)
+			self.emptyAlertLabelApplied = nil
 			self.text.anchorFrom = anchorFrom or self.text.anchorFrom
 			self.text.anchorTo = anchorTo or self.text.anchorTo
 			self.text:ClearAllPoints()

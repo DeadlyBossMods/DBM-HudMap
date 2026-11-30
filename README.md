@@ -26,12 +26,6 @@ Requirements
 ------------
 Requires [Deadly Boss Mods](https://curseforge.com/wow/addons/deadly-boss-mods)
 
-Rendering
----------
-The renderer samples each unit's position, player facing, and viewport height once per update tick.
-This does not change the configured refresh rate. Hidden markers do not repeatedly restart fade
-animations, and markers returning into range cancel their pending fade-out.
-
 Support
 -------
 https://deadlybossmods.com
